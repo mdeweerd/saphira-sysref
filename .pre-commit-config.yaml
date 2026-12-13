@@ -1,0 +1,22 @@
+# .pre-commit-config.yaml - non-modifying hooks only (setup-new-project
+# skill, section 3.4): existing repository files were never formatted,
+# so no hook rewrites content; checkers gate, fixers stay out. Hooks
+# run on GitHub Actions (lint.yml), GitLab (.ci/lint.yml) and locally
+# (scripts/run-tests.sh). API pushes create mode 100644 files, so no
+# check-shebang-scripts-are-executable either.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-json
+      - id: check-case-conflict
+      - id: detect-private-key
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.10.0.1
+    hooks:
+      - id: shellcheck
+        # CI gates on errors only (same --severity=error bar as the
+        # lint workflows); warnings are informational on day one.
+        args: [--severity=error]

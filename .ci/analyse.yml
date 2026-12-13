@@ -1,0 +1,35 @@
+# .ci/analyse.yml - GitLab analyse job: the same canonical runner as
+# the GitHub analyse workflow (ci-reference section 6), with two
+# GitLab-specific realities handled:
+# 1. job scripts run with errexit semantics, so each tool invocation
+#    is guarded with "cmd && rc=0 || rc=$?" instead of bare rc capture;
+# 2. analyser versions differ from the GitHub runner image, so the
+#    baseline is host-keyed (SYSREF_BASELINE_SUFFIX=".gitlab"): the
+#    .gitlab baselines are committed once from the first run's
+#    artifacts, after which only NEW findings fail the job.
+analyse:
+  stage: analyse
+  image: $TOOLS_IMAGE
+  variables:
+    SYSREF_BASELINE_SUFFIX: ".gitlab"
+  script:
+    - |
+      rc_total=0
+      for tool in cppcheck fanalyzer clang semgrep; do
+          echo "=== $tool ==="
+          bash .ci/scripts/run-analysis.sh "$tool" && rc=0 || rc=$?
+          if [ "$rc" -eq 10 ]; then
+              echo "WARNING: no committed .gitlab baseline for $tool;"
+              echo "generated .ci/baselines/$tool.gitlab.txt; commit it"
+              echo "(artifact of this job carries the file)"
+          elif [ "$rc" -ne 0 ]; then
+              rc_total=1
+          fi
+      done
+      exit "$rc_total"
+  artifacts:
+    when: always
+    paths:
+      - .ci/reports/
+      - .ci/baselines/
+    expire_in: 1 week

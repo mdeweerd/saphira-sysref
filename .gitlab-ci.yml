@@ -1,0 +1,14 @@
+# .gitlab-ci.yml - thin root (ci-reference section 2): one job file per
+# concern under .ci/, all jobs run the same canonical .ci/scripts that
+# the GitHub workflows run (section 6: the script is the CI, the host
+# only wires it).
+stages: [build, lint, analyse, test]
+
+variables:
+  TOOLS_IMAGE: "${CI_REGISTRY_IMAGE}/tools:trixie"
+
+include:
+  - local: '/.ci/tools.yml'
+  - local: '/.ci/lint.yml'
+  - local: '/.ci/analyse.yml'
+  - local: '/.ci/test.yml'

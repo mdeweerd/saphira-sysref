@@ -1,0 +1,29 @@
+# .ci/lint.yml - GitLab lint job: the same checks as the GitHub lint
+# workflow (harness selftest + run, bash -n, shellcheck error gate,
+# pre-commit), run from the canonical script so both hosts stay
+# identical by construction (ci-reference section 6).
+
+lint:
+  stage: lint
+  image: $TOOLS_IMAGE
+  variables:
+    PRE_COMMIT_HOME: "$CI_PROJECT_DIR/.cache/pre-commit"
+  cache:
+    key: pre-commit
+    paths: [.cache/pre-commit/]
+  script:
+    - python3 tools/sysref_check/harness.py --selftest
+    - python3 tools/sysref_check/harness.py
+    - |
+      set -euo pipefail
+      rc=0
+      while IFS= read -r sh; do
+          bash -n "$sh" || rc=1
+          shellcheck --severity=error "$sh" || rc=1
+      done < <(find . -type f -name '*.sh' \
+          -not -path './.git/*' -not -path './build/*' | sort)
+      exit "$rc"
+    - pre-commit run --all-files
+  artifacts:
+    when: always
+    paths: [.cache/pre-commit/]

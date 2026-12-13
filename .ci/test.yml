@@ -1,0 +1,40 @@
+# .ci/test.yml - GitLab test job: coverage-instrumented build, the
+# 217-test suite against the image's man pages, gcovr report. Same shape
+# as the GitHub test workflow, driven by the canonical coverage script.
+#
+# allow_failure: true, deliberately: the suite's golden expectations
+# are tied to the reference man-page set of the GitHub runner
+# (pinned ubuntu-26.04). The Debian trixie tools image drifts from it
+# (multiarch header paths, -doc packages not installed, man-page
+# phrasing), so the mirror job reports those differences as signal
+# without failing the pipeline. The drift is tracked as a mirror issue;
+# the reference gate for the suite stays the GitHub test workflow.
+# Script blocks run with errexit semantics: the suite rc is captured
+# guarded, the coverage report runs even on a red suite, and the exit
+# code fails the job (visible, non-blocking) at the end.
+test:
+  stage: test
+  image: $TOOLS_IMAGE
+  allow_failure: true
+  coverage: '/^lines:.*([0-9]+[.][0-9]+)%/'
+  script:
+    - make clean
+    - make CFLAGS='-std=gnu11 -O1 -g --coverage -Wall -Wextra' LDFLAGS='--coverage'
+    - |
+      bash tests/test.sh 2>&1 | tee test.log && rc=0 || rc=$?
+      bash .ci/scripts/coverage-report.sh || rc=$?
+      exit "$rc"
+  artifacts:
+    when: always
+    paths:
+      - coverage.html
+      - coverage.html.*
+      - coverage.txt
+      - coverage-summary.txt
+      - coverage.xml
+      - test.log
+    expire_in: 1 week
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml

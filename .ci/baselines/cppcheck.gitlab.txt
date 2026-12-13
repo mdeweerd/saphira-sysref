@@ -1,0 +1,11 @@
+arrayIndexOutOfBoundsCond | src/api.c | Either the condition 'b-a>1500' is redundant or the array 'd->text[1500]' is accessed at index 1500, which is out of bounds.
+memleakOnRealloc | src/core.c | Common realloc mistake: 'head' nulled but not freed upon failure
+memleakOnRealloc | src/core.c | Common realloc mistake: 'ls' nulled but not freed upon failure
+normalCheckLevelMaxBranches | src/api.c | Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.
+normalCheckLevelMaxBranches | src/core.c | Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.
+normalCheckLevelMaxBranches | src/json.c | Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.
+normalCheckLevelMaxBranches | src/main.c | Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.
+normalCheckLevelMaxBranches | src/mcp.c | Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.
+nullPointerOutOfMemory | src/core.c | If memory allocation fails, then there is a possible null pointer dereference: c
+nullPointerOutOfMemory | src/core.c | If memory allocation fails, then there is a possible null pointer dereference: ls
+nullPointerOutOfMemory | src/json.c | If memory allocation fails, then there is a possible null pointer dereference: v

@@ -1,0 +1,1 @@
+[-Wanalyzer-possible-null-argument] | src/core.c | use of possibly-NULL 'c' where non-null expected [CWE-690]

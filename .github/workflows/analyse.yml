@@ -1,0 +1,149 @@
+# analyse.yml - bug and security verification of the C code:
+# cppcheck, gcc -fanalyzer, clang static analyzer, semgrep (p/c +
+# p/secrets), plus zizmor on the workflow files themselves.
+# Baselines (setup-new-project skill 3.5): the committed snapshot in
+# .ci/baselines/ tolerates EXISTING findings; only NEW findings fail.
+# A missing baseline is generated and committed back by this workflow
+# (branch head, github-actions[bot]), so the deciding run is green.
+name: Analyse
+
+on:
+  pull_request:
+  push:
+    branches: [Master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  analyse:
+    name: cppcheck, fanalyzer, clang, semgrep, zizmor
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the branch head (the baseline commit lands here)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - name: Install the analysers
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cppcheck clang jq
+          pipx install semgrep
+          pipx install zizmor
+          cppcheck --version
+          gcc --version | head -1
+          clang --version | head -1
+          semgrep --version
+          zizmor --version
+      - name: Run the analysers (baselined)
+        id: tools
+        run: |
+          set -uo pipefail
+          GENERATED=""
+          NEWFOUND=""
+          FAILED=""
+          for tool in cppcheck fanalyzer clang semgrep; do
+              echo "==== $tool"
+              if bash .ci/scripts/run-analysis.sh "$tool" \
+                  2>&1 | tee "/tmp/$tool.log"; then
+                  continue
+              fi
+              rc=${PIPESTATUS[0]}
+              case "$rc" in
+              10) GENERATED="$GENERATED $tool" ;;
+              1)  NEWFOUND="$NEWFOUND $tool" ;;
+              *)  FAILED="$FAILED $tool" ;;
+              esac
+          done
+          echo "generated=${GENERATED# }" >> "$GITHUB_OUTPUT"
+          echo "newfound=${NEWFOUND# }" >> "$GITHUB_OUTPUT"
+          echo "failed=${FAILED# }" >> "$GITHUB_OUTPUT"
+      - name: Commit the generated baselines back to the branch
+        if: steps.tools.outputs.generated != ''
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .ci/baselines
+          git commit -m "analyse: commit baseline snapshot(s) of ${{ steps.tools.outputs.generated }}"
+          git push origin "HEAD:${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
+      - name: Re-run the deciding passes for the baselined tools
+        if: steps.tools.outputs.generated != ''
+        run: |
+          set -uo pipefail
+          rc=0
+          for tool in ${{ steps.tools.outputs.generated }}; do
+              echo "==== $tool (deciding run)"
+              bash .ci/scripts/run-analysis.sh "$tool" || rc=1
+          done
+          exit "$rc"
+      - name: zizmor on the workflow files (high severity fails)
+        run: |
+          set -o pipefail
+          zizmor --min-severity high .github/ 2>&1 | tee /tmp/zizmor.log
+      - name: Fail the job on new findings or analyser errors
+        if: steps.tools.outputs.newfound != '' || steps.tools.outputs.failed != ''
+        run: |
+          set -uo pipefail
+          for tool in ${{ steps.tools.outputs.newfound }}; do
+              echo "::error::$tool: new findings versus the baseline"
+          done
+          for tool in ${{ steps.tools.outputs.failed }}; do
+              echo "::error::$tool: the analyser run itself failed"
+          done
+          exit 1
+      - name: Surface the failure as annotations
+        if: failure()
+        run: |
+          set -uo pipefail
+          for tool in cppcheck fanalyzer clang semgrep; do
+              if [ -s "/tmp/$tool.log" ]; then
+                  tail -12 "/tmp/$tool.log" | cut -c1-400 \
+                      | while IFS= read -r line; do
+                          printf '::error::%s\n' "$line"
+                      done
+              fi
+          done
+          if [ -s /tmp/zizmor.log ]; then
+              tail -12 /tmp/zizmor.log | cut -c1-400 \
+                  | while IFS= read -r line; do
+                      printf '::error::%s\n' "$line"
+                  done
+          fi
+      - name: Report the failure on the pull request
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          {
+              echo "analyse failure on commit ${{ github.event.pull_request.head.sha }}:"
+              echo ''
+              echo '<details><summary>Failure log</summary>'
+              echo ''
+              echo '```'
+              for tool in cppcheck fanalyzer clang semgrep; do
+                  [ -s "/tmp/$tool.log" ] || continue
+                  echo "==== $tool"
+                  tail -n 40 "/tmp/$tool.log" 2>/dev/null || true
+              done
+              [ -s /tmp/zizmor.log ] && { echo "==== zizmor"; tail -n 40 /tmp/zizmor.log; } || true
+              echo '```'
+              echo ''
+              echo '</details>'
+          } > /tmp/analyse-failure.md
+          gh pr comment "${{ github.event.pull_request.number }}" \
+              --body-file /tmp/analyse-failure.md
+      - name: Upload the reports and baselines
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analysis-reports
+          retention-days: 7
+          path: |
+            .ci/reports/
+            .ci/baselines/

@@ -1,0 +1,8 @@
+src/api.c | File position of the stream might be 'indeterminate' after a failed operation. Can cause undefined behavior [unix.Stream]
+src/api.c | Read function called when stream is in EOF state. Function has no effect [unix.Stream]
+src/core.c | Array access (via field 'p') results in a null pointer dereference [core.NullDereference]
+src/core.c | File position of the stream might be 'indeterminate' after a failed operation. Can cause undefined behavior [unix.Stream]
+src/core.c | Read function called when stream is in EOF state. Function has no effect [unix.Stream]
+src/core.c | The 1st argument to 'realpath' is NULL but should not be NULL [unix.StdCLibraryFunctions]
+src/core.c | The left operand of '+' is a garbage value [core.UndefinedBinaryOperatorResult]
+src/core.c | Value stored to 'tl' is never read [deadcode.DeadStores]

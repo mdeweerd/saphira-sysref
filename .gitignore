@@ -1,0 +1,21 @@
+# Build outputs
+sysref
+*.o
+*.a
+
+# Coverage (gcov/gcovr) outputs
+*.gcda
+*.gcno
+coverage.txt
+coverage-summary.txt
+coverage.html
+coverage.html.*
+coverage/
+
+# CI working outputs (generated, never committed; the analyse workflow
+# commits only .ci/baselines, which the harness skips by path)
+.ci/reports/
+
+# Editor swap files
+*.swp
+*~

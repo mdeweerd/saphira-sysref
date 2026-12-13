@@ -1,0 +1,31 @@
+# .ci/tools.yml - build and push the CI tools image, but ONLY when its
+# Dockerfile changes, plus a manual rule so a refresh can be forced
+# from the Run pipeline page (ci-reference section 2).
+
+.image-build:
+  stage: build
+  image: docker:24.0.5
+  services:
+    - name: docker:24.0.5-dind
+      alias: docker
+  tags: [dind]
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_TLS_VERIFY: 1
+    DOCKER_CERT_PATH: "/certs/client"
+  before_script:
+    - TIMEOUT=30; i=1; while [ $i -le $TIMEOUT ]; do docker info && break; echo "Waiting for docker to start ($i)"; sleep 1; i=$(expr $i + 1); done
+
+tools-image:
+  extends: .image-build
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+      when: manual
+    - changes:
+        - .ci/tools.Dockerfile
+  script:
+    - docker --version
+    - echo "$CI_REGISTRY_PASSWORD" | docker login --password-stdin -u "$CI_REGISTRY_USER" "$CI_REGISTRY"
+    - docker build --pull -f .ci/tools.Dockerfile -t "$TOOLS_IMAGE" .
+    - docker image push "$TOOLS_IMAGE"

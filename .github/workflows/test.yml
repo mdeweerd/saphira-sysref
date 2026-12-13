@@ -1,0 +1,149 @@
+# test.yml - build the coverage-instrumented binary, run the 217-test
+# suite against real man pages, produce the gcovr coverage report
+# (HTML artifact + summary), and comment the report on the pull
+# request (updated in place, never stacked).
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [Master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  test:
+    name: Coverage build, test suite, coverage report
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the test dependencies (real man pages, gcovr)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+              man-db manpages manpages-dev manpages-posix \
+              manpages-posix-dev iproute2 nftables rsync gcovr
+          man --version | head -1
+          gcovr --version | head -1
+      - name: Coverage-instrumented build
+        run: |
+          set -euo pipefail
+          make clean
+          make CFLAGS='-std=gnu11 -O1 -g --coverage -Wall -Wextra' \
+              LDFLAGS='--coverage'
+      - name: Run the test suite
+        run: |
+          set -uo pipefail
+          bash tests/test.sh 2>&1 | tee /tmp/test.log
+          rc=${PIPESTATUS[0]}
+          echo "TEST_RC=$rc" >> "$GITHUB_ENV"
+          exit "$rc"
+      - name: Build the coverage report
+        if: ${{ !cancelled() }}
+        run: bash .ci/scripts/coverage-report.sh
+      - name: Upload the coverage report and the test log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          retention-days: 14
+          path: |
+            coverage.html
+            coverage.html.*
+            coverage.txt
+            coverage-summary.txt
+            coverage.xml
+      - name: Comment the coverage report on the pull request
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Label comments with the branch head, not GITHUB_SHA: on
+          # pull_request events GITHUB_SHA is the ephemeral merge-commit
+          # sha, which matches no commit on the branch.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          if [ "${TEST_RC:-1}" = "0" ]; then
+              verdict="PASS"
+          else
+              verdict="FAIL (exit ${TEST_RC:-unknown})"
+          fi
+          {
+              echo "Coverage report"
+              echo ''
+              echo "Tests: **${verdict}** on commit ${HEAD_SHA}"
+              echo ''
+              echo '```'
+              cat coverage-summary.txt
+              echo '```'
+              echo ''
+              echo '<details><summary>Per-file coverage (coverage.txt)</summary>'
+              echo ''
+              echo '```'
+              head -n 80 coverage.txt 2>/dev/null || echo "(not produced by this gcovr)"
+              echo '```'
+              echo '</details>'
+              echo ''
+              echo '<details><summary>Test log tail</summary>'
+              echo ''
+              echo '```'
+              tail -n 40 /tmp/test.log 2>/dev/null || echo "(no log)"
+              echo '```'
+              echo '</details>'
+          } > /tmp/coverage-comment.md
+          existing=$(gh api \
+              "${API}/issues/${{ github.event.pull_request.number }}/comments?per_page=100" \
+              --jq '[.[] | select(.user.login == "github-actions[bot]"
+                and (.body | startswith("Coverage report")))
+                ][0].id // empty' | head -n1)
+          if [ -n "${existing}" ]; then
+              gh api -X PATCH "${API}/issues/comments/${existing}" \
+                  -f body=@/tmp/coverage-comment.md >/dev/null
+          else
+              gh pr comment "${{ github.event.pull_request.number }}" \
+                  --body-file /tmp/coverage-comment.md
+          fi
+          [ "${TEST_RC:-1}" = "0" ]
+      - name: Surface the test failure as annotations
+        if: failure()
+        run: |
+          set -uo pipefail
+          if [ ! -s /tmp/test.log ]; then
+              echo "::error::the test suite produced no readable output"
+              exit 0
+          fi
+          tail -12 /tmp/test.log | cut -c1-400 \
+              | while IFS= read -r line; do printf '::error::%s\n' "$line"; done
+      - name: Report the failure on the pull request
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          {
+              echo "test failure on commit ${HEAD_SHA}:"
+              echo ''
+              echo '<details><summary>Failing tests</summary>'
+              echo ''
+              echo '```'
+              grep -E '^FAIL' /tmp/test.log 2>/dev/null || echo '(none)'
+              echo '```'
+              echo ''
+              echo '</details>'
+              echo '<details><summary>Test log tail</summary>'
+              echo ''
+              echo '```'
+              tail -n 80 /tmp/test.log 2>/dev/null || echo "(no log)"
+              echo '```'
+              echo ''
+              echo '</details>'
+          } > /tmp/test-failure.md
+          gh pr comment "${{ github.event.pull_request.number }}" \
+              --body-file /tmp/test-failure.md

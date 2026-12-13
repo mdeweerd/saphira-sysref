@@ -1,0 +1,1 @@
+[-Wunused-result] | src/main.c | ignoring return value of ‘write’ declared with attribute ‘warn_unused_result’
